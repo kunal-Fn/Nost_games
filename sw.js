@@ -2,7 +2,7 @@
 // in the background, so a new version shows up on the next launch.
 // Add each new game's files to FILES.
 
-const CACHE = "nost-games-v1";
+const CACHE = "nost-games-v2";
 const FILES = [
   "./",
   "index.html",
@@ -18,6 +18,9 @@ const FILES = [
   "games/bricks/",
   "games/bricks/index.html",
   "games/bricks/bricks.js",
+  "games/star-patrol/",
+  "games/star-patrol/index.html",
+  "games/star-patrol/star-patrol.js",
 ];
 
 self.addEventListener("install", (event) => {
