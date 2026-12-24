@@ -1,15 +1,35 @@
 /* Tall screen and no keypad: this one is played by touching the words. */
 
+.screen {
+  --ink: #26332a;
+  background: var(--sky, var(--lcd));
+}
+
+.hud {
+  color: var(--ink);
+}
+
 .board {
   height: clamp(300px, calc(100vh - 206px), 540px);
   height: clamp(300px, calc(100dvh - 206px), 540px);
   overflow: hidden;
-  background: rgba(67, 82, 61, var(--dim, 0));
-  transition: background 0.4s;
+  border-color: var(--ink);
 }
 
 .softkeys {
   margin-bottom: 0;
+}
+
+.worry,
+.choice {
+  border: 2px solid var(--pixel);
+  border-radius: 14px;
+  background: var(--lcd);
+  color: var(--pixel);
+  font: bold 15px/1.25 "Courier New", monospace;
+  min-height: 48px;
+  padding: 8px;
+  cursor: pointer;
 }
 
 .worry {
@@ -18,58 +38,70 @@
   top: 0;
   z-index: 1;
   max-width: calc(50% - 14px);
-  min-height: 48px;
-  padding: 8px;
-  border: 2px solid var(--pixel);
-  border-radius: 14px;
-  background: var(--lcd);
-  color: var(--pixel);
-  font: bold 15px/1.25 "Courier New", monospace;
   touch-action: none;
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
-  cursor: pointer;
-  will-change: transform;
+  transition: opacity 0.4s;
 }
 
 .worry.back-again {
   border-style: dashed;
 }
 
-.worry.held,
-.worry.fixed {
-  background: var(--pixel);
+.worry.held {
+  border-width: 3px;
+  padding: 7px;
+}
+
+/* The player's own sits on top of everything, and in the way. */
+.worry.mine {
+  z-index: 2;
+  background: var(--ink);
+  border-color: var(--ink);
   color: var(--lcd);
 }
 
-.worry.held {
-  z-index: 0; /* a swollen worry never covers one that can be fixed */
+.holding .worry:not(.mine) {
+  opacity: 0.18;
 }
 
 .worry.fixed {
-  border-color: var(--pixel);
+  background: var(--pixel);
+  color: var(--lcd);
   opacity: 0;
   transition: opacity 0.5s 0.3s;
   pointer-events: none;
 }
 
-.worry.ghost {
-  opacity: 0.45;
+.worry.leaving {
+  pointer-events: none;
+}
+
+.whisper {
+  position: absolute;
+  inset: auto 12px 14px;
+  z-index: 3;
+  text-align: center;
+  color: var(--ink);
+  font-weight: bold;
+  font-size: 16px;
+  pointer-events: none;
+  transition: opacity 0.5s;
+}
+
+.whisper.quiet {
+  opacity: 0;
 }
 
 .overlay {
-  z-index: 2;
+  z-index: 4;
   gap: 14px;
   padding: 16px;
   cursor: pointer;
 }
 
-.ended .overlay {
-  background: none;
-}
-
-.overlay div {
+.overlay > * {
   animation: appear 0.6s;
 }
 
@@ -82,19 +114,59 @@
   font-size: 14px;
 }
 
-/* Holds its place until its turn. */
-.overlay .wait {
+.choice {
+  width: min(240px, 100%);
+}
+
+/* Ending: the light is out and only the words are left. */
+.ended .hud {
   visibility: hidden;
-  animation: none;
+}
+
+.ended .worry.mine {
+  background: none;
+  border: 1px solid rgba(199, 240, 216, 0.55);
+}
+
+.ended .overlay {
+  background: none;
+  color: var(--lcd);
+  pointer-events: none;
+}
+
+.end-line {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  font-size: 20px;
+  line-height: 1.4;
+  transition: opacity 1.8s;
+}
+
+.end-line.first {
+  top: 11%;
+}
+
+.end-line.second {
+  top: 65%;
+}
+
+.end-line.wait {
+  opacity: 0;
+}
+
+.again {
+  position: absolute;
+  bottom: 3%;
+  padding: 12px 20px;
+  border: none;
+  background: none;
+  color: rgba(199, 240, 216, 0.75);
+  font: 14px "Courier New", monospace;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 @keyframes appear {
   from { opacity: 0; }
-}
-
-/* Small phones: tighter lines leave room for the worries around the closing text. */
-@media (max-height: 600px) {
-  .overlay {
-    gap: 4px;
-  }
 }
