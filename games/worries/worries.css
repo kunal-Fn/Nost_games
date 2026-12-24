@@ -1,0 +1,100 @@
+/* Tall screen and no keypad: this one is played by touching the words. */
+
+.board {
+  height: clamp(300px, calc(100vh - 206px), 540px);
+  height: clamp(300px, calc(100dvh - 206px), 540px);
+  overflow: hidden;
+  background: rgba(67, 82, 61, var(--dim, 0));
+  transition: background 0.4s;
+}
+
+.softkeys {
+  margin-bottom: 0;
+}
+
+.worry {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  max-width: calc(50% - 14px);
+  min-height: 48px;
+  padding: 8px;
+  border: 2px solid var(--pixel);
+  border-radius: 14px;
+  background: var(--lcd);
+  color: var(--pixel);
+  font: bold 15px/1.25 "Courier New", monospace;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: pointer;
+  will-change: transform;
+}
+
+.worry.back-again {
+  border-style: dashed;
+}
+
+.worry.held,
+.worry.fixed {
+  background: var(--pixel);
+  color: var(--lcd);
+}
+
+.worry.held {
+  z-index: 0; /* a swollen worry never covers one that can be fixed */
+}
+
+.worry.fixed {
+  border-color: var(--pixel);
+  opacity: 0;
+  transition: opacity 0.5s 0.3s;
+  pointer-events: none;
+}
+
+.worry.ghost {
+  opacity: 0.45;
+}
+
+.overlay {
+  z-index: 2;
+  gap: 14px;
+  padding: 16px;
+  cursor: pointer;
+}
+
+.ended .overlay {
+  background: none;
+}
+
+.overlay div {
+  animation: appear 0.6s;
+}
+
+.overlay .line {
+  font-size: 21px;
+  line-height: 1.4;
+}
+
+.overlay .small {
+  font-size: 14px;
+}
+
+/* Holds its place until its turn. */
+.overlay .wait {
+  visibility: hidden;
+  animation: none;
+}
+
+@keyframes appear {
+  from { opacity: 0; }
+}
+
+/* Small phones: tighter lines leave room for the worries around the closing text. */
+@media (max-height: 600px) {
+  .overlay {
+    gap: 4px;
+  }
+}
