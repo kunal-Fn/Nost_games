@@ -9,7 +9,7 @@ const LEVEL = {
   // First line: alone on an empty screen. Second: once the worry has come back and settled.
   closing: ["It was out of your hands.", "It never left your mind."],
   // Shown quietly a moment after the last line.
-  link: { text: "Watch the Short", url: "https://www.youtube.com/@TheEmotionAxiom" },
+  link: { text: "Watch the Short", url: "https://www.youtube.com/shorts/aiwFjncjToA" },
 
   rules: {
     seconds: 20, // of play, counted from the first touch

@@ -20,5 +20,5 @@ It opens full-screen and works offline after the first visit.
 The home page is built from `games.js`: add a new post game above the others and it takes the top
 spot, while the rest move down to "From the Shorts".
 
-When adding a game, list its files in `FILES` in `sw.js` and bump `CACHE` (e.g. `nost-games-v5`)
+When adding a game, list its files in `FILES` in `sw.js` and bump `CACHE` (e.g. `nost-games-v6`)
 so installed copies pick it up offline.
