@@ -38,6 +38,25 @@ canvas {
   opacity: 0;
 }
 
+.link {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  transform: translateX(-50%);
+  padding: 12px;
+  color: var(--pixel);
+  font-size: 14px;
+  white-space: nowrap;
+  text-underline-offset: 3px;
+  transition: opacity 0.9s;
+}
+
+/* Hidden until the end, and not tappable or focusable before then. */
+.link.quiet {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .softkeys {
   margin-bottom: 0;
 }

@@ -17,5 +17,5 @@ and is plain HTML, CSS and JavaScript, so it runs by opening its `index.html`.
 The site is a PWA. Android (Chrome): menu → Install app. iPhone (Safari): Share → Add to Home Screen.
 It opens full-screen and works offline after the first visit.
 
-When adding a game, list its files in `FILES` in `sw.js` and bump `CACHE` (e.g. `nost-games-v4`)
+When adding a game, list its files in `FILES` in `sw.js` and bump `CACHE` (e.g. `nost-games-v5`)
 so installed copies pick it up offline.

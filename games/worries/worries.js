@@ -19,6 +19,7 @@ const ctx = canvas.getContext("2d", { willReadFrequently: true });
 const lines = [...document.querySelectorAll(".words")];
 const soundBtn = document.getElementById("sound");
 const againBtn = document.getElementById("again");
+const linkEl = document.getElementById("link");
 
 let W, H, R; // board size and the worry's radius
 let it; // the worry
@@ -49,6 +50,7 @@ function reset() {
   dust = [];
   say(LEVEL.opening, "", "");
   againBtn.textContent = "";
+  linkEl.classList.add("quiet");
 }
 
 function say(...texts) {
@@ -147,6 +149,7 @@ function slipOut() {
 
 function finish() {
   phase = "back";
+  phaseTime = 0;
   say("", LEVEL.closing[0], LEVEL.closing[1]);
   againBtn.textContent = "Play again";
   slide(330, 440, 0.5);
@@ -162,6 +165,7 @@ function update(dt) {
   }
   if (phase === "empty" && phaseTime > 1.1) say("", LEVEL.closing[0], "");
 
+  if (phase === "back" && phaseTime > 2.5) linkEl.classList.remove("quiet");
   // Back on screen for a moment: the second line, even if it's already being thrown again.
   if (phase === "empty" && (it.mode === "free" || it.mode === "held")) {
     it.backFor += dt;
@@ -563,6 +567,7 @@ document.addEventListener("keydown", (e) => {
   else poke(it.x + (Math.random() - 0.5));
 });
 
+linkEl.addEventListener("pointerdown", (e) => e.stopPropagation()); // a tap here is not a throw
 againBtn.addEventListener("click", () => {
   if (phase === "back") reset();
 });
@@ -577,6 +582,8 @@ window.addEventListener("resize", resize);
 // ---------- boot ----------
 
 document.title = LEVEL.title;
+linkEl.textContent = LEVEL.link.text;
+linkEl.href = LEVEL.link.url;
 updateSoundButton();
 resize();
 reset();
