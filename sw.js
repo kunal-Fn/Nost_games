@@ -6,6 +6,8 @@ const CACHE = "nost-games-v4";
 const FILES = [
   "./",
   "index.html",
+  "games.js",
+  "home.js",
   "manifest.webmanifest",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -24,6 +26,7 @@ const FILES = [
   "games/worries/",
   "games/worries/index.html",
   "games/worries/worries.css",
+  "games/worries/cover.png",
   "games/worries/worries.js",
   "games/worries/levels/cant-fix-it.js",
 ];

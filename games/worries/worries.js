@@ -20,6 +20,7 @@ const lines = [...document.querySelectorAll(".words")];
 const soundBtn = document.getElementById("sound");
 const againBtn = document.getElementById("again");
 const linkEl = document.getElementById("link");
+const linksEl = document.getElementById("links");
 
 let W, H, R; // board size and the worry's radius
 let it; // the worry
@@ -50,7 +51,7 @@ function reset() {
   dust = [];
   say(LEVEL.opening, "", "");
   againBtn.textContent = "";
-  linkEl.classList.add("quiet");
+  linksEl.classList.add("quiet");
 }
 
 function say(...texts) {
@@ -165,7 +166,7 @@ function update(dt) {
   }
   if (phase === "empty" && phaseTime > 1.1) say("", LEVEL.closing[0], "");
 
-  if (phase === "back" && phaseTime > 2.5) linkEl.classList.remove("quiet");
+  if (phase === "back" && phaseTime > 2.5) linksEl.classList.remove("quiet");
   // Back on screen for a moment: the second line, even if it's already being thrown again.
   if (phase === "empty" && (it.mode === "free" || it.mode === "held")) {
     it.backFor += dt;
@@ -567,7 +568,7 @@ document.addEventListener("keydown", (e) => {
   else poke(it.x + (Math.random() - 0.5));
 });
 
-linkEl.addEventListener("pointerdown", (e) => e.stopPropagation()); // a tap here is not a throw
+linksEl.addEventListener("pointerdown", (e) => e.stopPropagation()); // a tap here is not a throw
 againBtn.addEventListener("click", () => {
   if (phase === "back") reset();
 });

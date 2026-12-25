@@ -38,25 +38,37 @@ canvas {
   opacity: 0;
 }
 
-.link {
+.links {
   position: absolute;
-  left: 50%;
-  top: 55%;
-  transform: translateX(-50%);
-  padding: 12px;
+  inset: 55% 0 auto;
+  display: flex;
+  justify-content: center;
+  pointer-events: none; /* only the links themselves, so throws still work around them */
+  transition: opacity 0.9s;
+}
+
+.links a {
+  padding: 12px 9px;
   color: var(--pixel);
   font-size: 14px;
   white-space: nowrap;
   text-underline-offset: 3px;
-  transition: opacity 0.9s;
+  pointer-events: auto;
 }
 
 /* Hidden until the end, and not tappable or focusable before then. */
-.link.quiet {
+.links.quiet {
   opacity: 0;
   visibility: hidden;
 }
 
 .softkeys {
   margin-bottom: 0;
+}
+
+@media (max-width: 350px) {
+  .links a {
+    padding: 12px 6px;
+    font-size: 13px;
+  }
 }
