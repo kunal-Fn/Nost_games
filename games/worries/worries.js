@@ -1,464 +1,430 @@
 "use strict";
 
-// Plays one level. The player picks a worry that is "theirs", then for half a minute taps the
-// everyday worries that can be fixed and flicks away the ones that can't. Theirs keeps coming
-// back: closer, larger, in fewer words. All words and numbers come from LEVEL (levels/*.js).
+// One small round worry. Throw it, poke it, drop it in a corner: it always comes back.
+// There is no score and nothing to learn. Words and rules come from LEVEL (levels/*.js).
+// Drawn small, in two colours, then scaled up so it looks like an old phone screen.
 
 const RULES = LEVEL.rules;
-const FLICK_SPEED = 0.3; // px per ms at release that counts as a flick
-const SWIPE_TIME = 450; // ms; a touch this short that travels SWIPE_LENGTH is a flick too,
-const SWIPE_LENGTH = 28; // px, even if the finger had slowed by the time it lifted
-const LEAVE_SPEED = 420; // px per second, slowest a flicked worry flies off
-const SWELL = 1.6; // how much larger the heaviest worry gets
-const HOLD_AFTER = 0.25; // seconds of touch before it counts as holding on
-const CLEAR_TIME = 4; // seconds the player gets to let go of the last worry themselves
+const PIXEL_SIZE = 2.5; // screen px per drawn pixel
+const GRAVITY = 1700; // everything below is in screen px and seconds
+const MAX_THROW = 2000;
+const THROUGH_WALL = 620; // sideways speed that takes it off the screen instead of bouncing
+const PEEK_TIME = 0.75;
+const LIGHT = [199, 240, 216];
+const DARK = [67, 82, 61];
 
-const lcd = document.querySelector(".screen");
 const board = document.getElementById("board");
-const overlay = document.getElementById("overlay");
-const whisperEl = document.getElementById("whisper");
-const fixedEl = document.getElementById("fixed");
-const mindEl = document.getElementById("mind");
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+const lines = [...document.querySelectorAll(".words")];
 const soundBtn = document.getElementById("sound");
-const pauseBtn = document.getElementById("pause");
+const againBtn = document.getElementById("again");
 
-let state = "title"; // title, choosing, playing, paused, ending, over
-let worries = []; // on screen now; x and y are the middle of each one
-let deck = [];
-let returning = []; // everyday worries on their way back: { item, at }
-let mine; // the player's own: { item, visits, worry on screen or null, returnAt, from }
-let time, spawnIn, lane, fixed, heaviness, night, endAge, whisperLeft;
+let W, H, R; // board size and the worry's radius
+let it; // the worry
+let phase; // intro, play, empty (gone, first line), back (second line, still playable)
+let time, phaseTime, finger, dust;
 let soundOn = load("worries.sound") !== "off";
 
 // ---------- round ----------
 
-function choose() {
-  unlockAudio();
-  clearBoard();
-  state = "choosing";
-  pauseBtn.textContent = "";
-  showOverlay([["line", LEVEL.choose]]);
-  LEVEL.yours.forEach((item) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "choice";
-    btn.textContent = item.text;
-    btn.addEventListener("click", () => startRound(item));
-    overlay.append(btn);
+function reset() {
+  it = {
+    x: W / 2, y: H - R,
+    vx: 0, vy: 0,
+    angle: 0,
+    squash: 1, squashV: 0, // height, 1 is round; springs back
+    mode: "free", // free, held, gone, peek
+    timer: 0,
+    idle: 0,
+    side: "left",
+    lookX: 0, lookY: 0,
+    blinkIn: 2, ouch: 0,
+    throws: 0,
+    backFor: 0,
+  };
+  phase = "intro";
+  time = phaseTime = 0;
+  finger = null;
+  dust = [];
+  say(LEVEL.opening, "", "");
+  againBtn.textContent = "";
+}
+
+function say(...texts) {
+  lines.forEach((el, i) => {
+    if (texts[i]) el.textContent = texts[i];
+    el.classList.toggle("quiet", !texts[i]);
   });
 }
 
-function clearBoard() {
-  worries.forEach((w) => w.el.remove());
-  worries = [];
-  lcd.classList.remove("ended", "holding");
-  time = fixed = heaviness = endAge = 0;
-  night = 0;
-  whisper("");
-  updateHud();
+// ---------- what it does ----------
+
+function hop(vx, vy) {
+  it.vx = vx;
+  it.vy = vy;
+  it.idle = 0;
+  it.squash = 1.25;
+  chirp(420 + Math.random() * 120, 0.07);
 }
 
-function startRound(item) {
-  unlockAudio();
-  mine = { item, visits: 0, worry: null, returnAt: RULES.yoursArrives, from: null };
-  returning = [];
-  deck = buildDeck();
-  spawnIn = 0.3;
-  lane = Math.random() < 0.5 ? 0 : 1;
-  play();
-}
-
-function play() {
-  state = "playing";
-  pauseBtn.textContent = "Pause";
-  showOverlay(null);
-}
-
-function pause() {
-  if (state !== "playing") return;
-  worries.forEach((w) => drop(w));
-  state = "paused";
-  pauseBtn.textContent = "Resume";
-  showOverlay([["big", "Paused"], ["small", "Tap to go on"]]);
-}
-
-// Unfixable worries spread evenly through the fixable ones. Starts with one to fix.
-function buildDeck() {
-  const list = shuffle(LEVEL.canFix).map((item) => ({ ...item, fixable: true }));
-  const cant = shuffle(LEVEL.cantFix).map((item) => ({ ...item, fixable: false }));
-  const gap = (list.length + cant.length) / cant.length;
-  cant.forEach((item, i) => list.splice(Math.round(1 + i * gap + Math.random()), 0, item));
-  return list;
-}
-
-// ---------- worries ----------
-
-function addWorry(item, text, classes = "") {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.className = `worry ${classes}`;
-  el.textContent = text;
-  board.insertBefore(el, overlay);
-  const w = {
-    item, el,
-    width: el.offsetWidth,
-    height: el.offsetHeight,
-    x: 0, y: 0,
-    size: 1,
-    weight: 0,
-    age: Math.random() * 6,
-    mode: "drift", // drift, held, leaving, fixed
-  };
-  listen(w);
-  worries.push(w);
-  return w;
-}
-
-function nextEveryday() {
-  const i = returning.findIndex((r) => r.at <= time);
-  let w;
-  if (i >= 0) {
-    const [r] = returning.splice(i, 1);
-    w = addWorry(r.item, r.item.back, "back-again");
-  } else {
-    if (!deck.length) deck = buildDeck();
-    const item = deck.shift();
-    w = addWorry(item, item.text);
-  }
-  const half = board.clientWidth / 2;
-  const spare = Math.max(0, half - w.width - 12);
-  w.x = lane * half + 6 + w.width / 2 + Math.random() * spare;
-  w.y = -w.height / 2;
-  lane = 1 - lane;
-  place(w);
-}
-
-// The player's own worry. Each visit stops nearer the middle, larger, with fewer words.
-function mineArrives() {
-  const { item } = mine;
-  const step = Math.min(mine.visits, RULES.yoursSize.length - 1);
-  const text = mine.visits === 0 ? item.text : item.back[Math.min(mine.visits, item.back.length) - 1];
-  const w = addWorry(item, text, "mine");
-  const nearness = step / (RULES.yoursSize.length - 1);
-  const side = Math.random() < 0.5 ? -1 : 1;
-  w.isMine = true;
-  w.size = RULES.yoursSize[step];
-  // Far enough from the edge that it still fits once it has swollen.
-  const reach = Math.min(board.clientWidth / 2, (w.width * w.size * SWELL) / 2 + 4);
-  w.targetX = clamp(board.clientWidth * (0.5 + side * 0.2 * (1 - nearness)), reach, board.clientWidth - reach);
-  w.targetY = board.clientHeight * (0.3 + 0.18 * nearness);
-  // It comes back from wherever it was sent.
-  w.x = mine.from ? mine.from.x : w.targetX;
-  w.y = mine.from ? mine.from.y : -w.height;
-  mine.visits++;
-  mine.worry = w;
-  mine.returnAt = null;
-  place(w);
-  tone(mine.visits > 1 ? 165 : 196, 0.9, 0.12);
-}
-
-function fix(w) {
-  if (w.mode === "fixed") return;
-  w.mode = "fixed";
-  w.fixedFor = 0;
-  w.el.textContent = `✓ ${w.item.done}`;
-  w.el.classList.add("fixed");
-  fixed++;
-  tone(392, 0.25, 0.07);
-  setTimeout(() => tone(523, 0.35, 0.07), 90);
-  updateHud();
-}
-
-function grab(w) {
-  w.mode = "held";
-  w.heldFor = 0;
-  w.beatIn = HOLD_AFTER;
-  w.whisperIn = 0.7;
-  w.el.classList.add("held");
-}
-
-// Let go without a flick: it just stays, as heavy as it has become.
-function drop(w) {
-  if (w.mode !== "held") return;
-  w.mode = "drift";
-  w.el.classList.remove("held");
-  lcd.classList.remove("holding");
-}
-
-function flick(w, vx, vy) {
-  drop(w);
-  const speed = Math.hypot(vx, vy) || 1;
-  const scale = Math.max(LEAVE_SPEED, Math.min(1100, speed * 1000)) / speed;
-  w.mode = "leaving";
-  w.el.classList.add("leaving"); // taps go through to whatever is under it
-  w.vx = vx * scale;
-  w.vy = vy * scale;
-  tone(247, 0.5, 0.09, 165);
-}
-
-function left(w) {
-  w.gone = true;
-  if (w.item.fixable) return;
-  if (w.isMine) {
-    mine.worry = null;
-    mine.from = {
-      x: clamp(w.x, -w.width, board.clientWidth + w.width),
-      y: clamp(w.y, -w.height * 1.5, board.clientHeight + w.height * 1.5),
-    };
-    const waits = RULES.yoursReturnsAfter;
-    mine.returnAt = time + waits[Math.min(mine.visits, waits.length) - 1];
-    if (time < RULES.seconds) whisper(LEVEL.lettingGo[mine.visits - 1] || "", 1.6);
-  } else if (Math.random() < RULES.comeBackChance && !w.el.classList.contains("back-again")) {
-    const [soon, late] = RULES.comeBackAfter;
-    returning.push({ item: w.item, at: time + soon + Math.random() * (late - soon) });
+function leave() {
+  const speed = Math.hypot(it.vx, it.vy);
+  const [gentle, hard] = RULES.awayFor;
+  const force = clamp((speed - THROUGH_WALL) / (MAX_THROW - THROUGH_WALL), 0, 1);
+  it.side = it.x < W / 2 ? "left" : "right";
+  it.mode = "gone";
+  it.timer = gentle + (hard - gentle) * force;
+  it.throws++;
+  slide(700, 180, 0.3);
+  if (phase === "play" && time >= RULES.seconds) {
+    phase = "empty";
+    phaseTime = 0;
   }
 }
 
-function addWeight(w, amount) {
-  const before = w.weight;
-  w.weight = Math.min(RULES.maxWeight, before + amount);
-  heaviness += w.weight - before;
+// Eyes first, from any side but the one it left by.
+function peek() {
+  const sides = ["left", "right", "top", "bottom"].filter((s) => s !== it.side);
+  it.side = phase === "empty" ? "left" : sides[Math.floor(Math.random() * sides.length)];
+  it.mode = "peek";
+  it.timer = 0;
+  it.vx = it.vy = 0;
+  it.angle = { left: 0.35, right: -0.35, top: Math.PI, bottom: 0 }[it.side];
+  it.along = 0.25 + Math.random() * 0.5;
+  placePeek();
+  chirp(520, 0.06);
+  setTimeout(() => chirp(700, 0.08), 110);
 }
 
-function place(w) {
-  const grow = w.size * (1 + (w.weight / RULES.maxWeight) * (SWELL - 1));
-  // Never wider than the screen, however heavy.
-  const scale = Math.min(grow, (board.clientWidth - 8) / w.width);
-  let x = w.x;
-  if (w.mode === "drift") x += Math.sin(w.age * 1.2) * 4;
-  if (w.mode === "drift" && !w.isMine) {
-    const reach = (w.width * scale) / 2 + 2;
-    x = clamp(x, reach, board.clientWidth - reach);
-  }
-  // A heavy one trembles a little while it's held.
-  if (w.mode === "held" && w.heldFor > HOLD_AFTER) x += Math.sin(w.age * 40) * w.weight * 0.5;
-  w.el.style.transform = `translate(${x - w.width / 2}px, ${w.y - w.height / 2}px) scale(${scale})`;
+function placePeek() {
+  const out = clamp(it.timer / 0.2, 0, 1) * R * 1.05 - R; // how far its middle is inside
+  if (it.side === "left") [it.x, it.y] = [out, H * (0.3 + it.along * 0.6)];
+  if (it.side === "right") [it.x, it.y] = [W - out, H * (0.3 + it.along * 0.6)];
+  if (it.side === "top") [it.x, it.y] = [W * it.along, out];
+  if (it.side === "bottom") [it.x, it.y] = [W * it.along, H - out];
 }
 
-// ---------- loop ----------
+function jumpIn() {
+  const inward = { left: 1, right: -1 }[it.side] || (it.x < W / 2 ? 1 : -1) * 0.4;
+  it.mode = "free";
+  it.x = clamp(it.x, 0, W);
+  // The more it's been thrown, the keener it is.
+  hop(inward * Math.min(420, 200 + it.throws * 25), it.side === "top" ? 60 : it.side === "bottom" ? -950 : -380);
+}
+
+// Poked while peeking: it ducks, and pops up somewhere else.
+function duck() {
+  it.mode = "gone";
+  it.timer = 0.3;
+  squeak();
+}
+
+function poke(x) {
+  squeak();
+  it.ouch = 0.35;
+  hop((it.x >= x ? 1 : -1) * (90 + Math.random() * 120), -560);
+  it.squash = 0.55;
+}
+
+function letGo(vx, vy) {
+  const speed = Math.hypot(vx, vy);
+  const scale = speed > MAX_THROW ? MAX_THROW / speed : 1;
+  it.mode = "free";
+  it.idle = 0;
+  it.vx = vx * scale;
+  it.vy = vy * scale;
+  if (speed > 300) slide(300, 300 + speed * 0.4, 0.12);
+}
+
+function slipOut() {
+  finger = null;
+  letGo((Math.random() < 0.5 ? -1 : 1) * 260, -800);
+  it.ouch = 0.3;
+  it.squash = 1.5;
+  squeak();
+}
+
+function finish() {
+  phase = "back";
+  say("", LEVEL.closing[0], LEVEL.closing[1]);
+  againBtn.textContent = "Play again";
+  slide(330, 440, 0.5);
+}
+
+// ---------- simulation ----------
 
 function update(dt) {
-  if (state === "ending" || state === "over") updateEnding(dt);
-  if (state !== "playing") return;
+  phaseTime += dt;
+  if (phase === "play") {
+    time += dt;
+    if (time > 1.6) say("", "", "");
+  }
+  if (phase === "empty" && phaseTime > 1.1) say("", LEVEL.closing[0], "");
 
-  time += dt;
-  const clearing = time >= RULES.seconds;
-  if (!clearing) {
-    spawnIn -= dt;
-    if (spawnIn <= 0) {
-      spawnIn += RULES.newWorryEvery;
-      nextEveryday();
-    }
-    if (!mine.worry && time >= mine.returnAt) mineArrives();
-  } else if (mine.worry && mine.worry.mode === "drift" && time > RULES.seconds + CLEAR_TIME) {
-    flick(mine.worry, 0, -0.1); // still here: this once, it goes by itself
+  // Back on screen for a moment: the second line, even if it's already being thrown again.
+  if (phase === "empty" && (it.mode === "free" || it.mode === "held")) {
+    it.backFor += dt;
+    if (it.backFor > 1.3) finish();
   }
 
-  const speed = (board.clientHeight / RULES.crossingTime) * (clearing ? 2.2 : 1);
-  worries.forEach((w) => {
-    w.age += dt;
-    if (w.mode === "fixed") {
-      w.fixedFor += dt;
-      w.y -= 30 * dt;
-      if (w.fixedFor > 0.8) w.gone = true;
-    } else if (w.mode === "leaving") {
-      move(w, dt);
-      if (isOff(w)) left(w);
-    } else if (w.mode === "held") {
-      hold(w, dt);
-    } else if (w.isMine) {
-      approach(w, w.targetX, w.targetY, dt, 1.6);
-      addWeight(w, RULES.lingerWeight * dt);
+  it.timer += it.mode === "gone" ? -dt : dt;
+  it.ouch = Math.max(0, it.ouch - dt);
+  it.blinkIn -= dt;
+  if (it.blinkIn < -0.12) it.blinkIn = 1.5 + Math.random() * 2.5;
+
+  // Squash springs back to round, with a wobble.
+  it.squashV += ((1 - it.squash) * 420 - it.squashV * 11) * dt;
+  it.squash = clamp(it.squash + it.squashV * dt, 0.45, 1.6);
+
+  if (it.mode === "held") updateHeld(dt);
+  else if (it.mode === "free") updateFree(dt);
+  else if (it.mode === "gone") {
+    // The empty screen is held long enough to read the first closing line.
+    if (phase === "empty" ? phaseTime > 4.2 : it.timer <= 0) peek();
+  } else {
+    placePeek();
+    if (it.timer > PEEK_TIME + (phase === "empty" ? 0.6 : 0)) jumpIn();
+  }
+
+  look(dt);
+  dust.forEach((d) => {
+    d.x += d.vx * dt;
+    d.y += d.vy * dt;
+    d.life -= dt;
+  });
+  dust = dust.filter((d) => d.life > 0);
+}
+
+function updateHeld(dt) {
+  if (!finger) return;
+  const k = 1 - Math.exp(-28 * dt);
+  const dx = finger.x - it.x;
+  it.x += dx * k;
+  it.y += (Math.min(finger.y, H - R * 0.8) - it.y) * k;
+  const squirm = it.timer / RULES.slipsAfter;
+  it.angle = clamp(dx * 0.02, -0.6, 0.6) + Math.sin(it.timer * 22) * 0.25 * squirm;
+  if (it.timer > RULES.slipsAfter) slipOut();
+}
+
+function updateFree(dt) {
+  it.vy += GRAVITY * dt;
+  it.x += it.vx * dt;
+  it.y += it.vy * dt;
+
+  // Sides: a hard throw goes through, anything softer bounces.
+  const wall = it.x < R ? 1 : it.x > W - R ? -1 : 0;
+  if (wall && it.vx * wall < 0) {
+    if (Math.abs(it.vx) < THROUGH_WALL) {
+      it.x = wall > 0 ? R : W - R;
+      thud(Math.abs(it.vx));
+      it.vx *= -0.75;
+      it.squash = 1.4;
+    } else if (it.x < -R * 1.3 || it.x > W + R * 1.3) {
+      leave();
+      return;
+    }
+  }
+
+  // The top is open: thrown up, it drops back in by itself.
+  const floor = H - R;
+  if (it.y >= floor) {
+    it.y = floor;
+    if (it.vy > 140) {
+      thud(it.vy);
+      it.squash = Math.max(0.5, 1 - it.vy / 2200);
+      it.vy *= -RULES.bounce;
     } else {
-      w.y += (speed / (1 + w.weight * 0.7)) * dt; // heavy ones take longer to leave
-      if (w.y > board.clientHeight + w.height * 1.2) left(w);
+      it.vy = 0;
+      rest(dt);
     }
-    place(w);
-  });
-  sweep();
-
-  whisperLeft -= dt;
-  if (whisperLeft <= 0) whisper("");
-
-  // The light goes as the round does, and faster the more is held on to.
-  setNight(Math.min(0.42, (time / RULES.seconds) * 0.28 + heaviness * 0.03), dt);
-  updateHud();
-  if (clearing && !worries.length) beginEnding();
-}
-
-function hold(w, dt) {
-  w.heldFor += dt;
-  if (w.heldFor < HOLD_AFTER) return;
-  addWeight(w, RULES.holdWeight * dt);
-  if (w.isMine) lcd.classList.add("holding"); // everything else fades from view
-  w.beatIn -= dt;
-  if (w.beatIn <= 0) {
-    w.beatIn = 0.95 - w.weight * 0.13;
-    tone(131, 0.16, 0.16);
+    it.vx *= Math.exp(-1.2 * dt);
   }
-  if (!w.isMine) return;
-  w.whisperIn -= dt;
-  if (w.whisperIn <= 0) {
-    w.whisperIn = 1.7;
-    mine.said = (mine.said ?? -1) + 1;
-    whisper(LEVEL.holding[mine.said % LEVEL.holding.length], 1.7);
+
+  // Tumbles in the air, gets its feet under it near the ground.
+  const flying = floor - it.y > R * 0.6;
+  if (flying) it.angle += (it.vx / R) * 0.5 * dt;
+  else {
+    const turn = Math.atan2(Math.sin(it.angle), Math.cos(it.angle));
+    it.angle = turn * Math.exp(-14 * dt);
   }
 }
 
-function move(w, dt) {
-  w.x += w.vx * dt;
-  w.y += w.vy * dt;
-}
+// On the ground: catches its breath, then makes for the middle, or just fidgets.
+function rest(dt) {
+  it.vx *= Math.exp(-5 * dt);
+  it.idle += dt;
+  const off = W / 2 - it.x;
 
-function approach(w, x, y, dt, rate) {
-  const k = 1 - Math.exp(-rate * dt);
-  w.x += (x - w.x) * k;
-  w.y += (y - w.y) * k;
-}
-
-function isOff(w) {
-  const rx = w.width * w.size;
-  const ry = w.height * w.size;
-  return w.x < -rx || w.x > board.clientWidth + rx || w.y < -ry || w.y > board.clientHeight + ry;
-}
-
-function sweep() {
-  worries = worries.filter((w) => {
-    if (w.gone) w.el.remove();
-    return !w.gone;
-  });
-}
-
-// ---------- ending ----------
-
-// Quiet, dark, empty: first line. Then the player's worry drifts back alone: second line.
-function beginEnding() {
-  state = "ending";
-  endAge = 0;
-  pauseBtn.textContent = "";
-  whisper("");
-  lcd.classList.remove("holding");
-  lcd.classList.add("ended");
-  showOverlay([["end-line first wait", LEVEL.closing[0]], ["end-line second wait", LEVEL.closing[1]]]);
-  mine.worry = null;
-}
-
-function updateEnding(dt) {
-  const before = endAge;
-  endAge += dt;
-  const passed = (t) => before < t && endAge >= t;
-  setNight(1, dt);
-
-  if (passed(1.4)) reveal(0);
-  if (passed(4.6)) {
-    const w = addWorry(mine.item, mine.item.text, "mine");
-    w.isMine = true;
-    w.size = 1.25;
-    w.targetX = board.clientWidth / 2;
-    w.targetY = board.clientHeight * 0.46;
-    w.x = w.targetX;
-    w.y = -w.height;
-    tone(165, 2.5, 0.12);
+  if (phase === "play" && time > RULES.seconds + 1.5) {
+    // Time's up and nobody has thrown it: it wanders off on its own.
+    if (it.idle > 0.4) hop((off > 0 ? -1 : 1) * (THROUGH_WALL + 60), -420);
+    return;
   }
-  if (passed(7.6)) {
-    reveal(1);
-    tone(131, 2.5, 0.12);
+  if (Math.abs(off) > W * 0.12) {
+    if (it.idle > 0.7) hop(clamp(off * 0.85, -230, 230), -430);
+    return;
   }
-  if (passed(11.5)) {
-    state = "over";
-    const again = document.createElement("button");
-    again.type = "button";
-    again.className = "again";
-    again.textContent = "play again";
-    again.addEventListener("click", choose);
-    overlay.append(again);
+  if (it.idle > (phase === "back" ? 5 : 1.9)) {
+    hop((Math.random() - 0.5) * 80, phase === "back" ? -200 : -330);
   }
-
-  worries.forEach((w) => {
-    w.age += dt;
-    // It can be held, dragged and thrown, but it always comes back to the middle.
-    if (w.mode === "held") {
-      w.heldFor += dt;
-      w.beatIn -= dt;
-      if (w.beatIn <= 0) {
-        w.beatIn = 0.9;
-        tone(131, 0.16, 0.14);
-      }
-    } else if (w.mode === "leaving") {
-      move(w, dt);
-      if (isOff(w)) {
-        w.mode = "drift";
-        w.el.classList.remove("leaving");
-      }
-    } else {
-      approach(w, w.targetX, w.targetY, dt, 0.9);
-    }
-    place(w);
-  });
 }
 
-function reveal(i) {
-  overlay.children[i].classList.remove("wait");
+// Watches the finger, or where it's going, or you.
+function look(dt) {
+  let x = 0;
+  let y = 0;
+  if (it.mode === "peek") {
+    const a = Math.atan2(H / 2 - it.y, W / 2 - it.x);
+    [x, y] = [Math.cos(a), Math.sin(a)];
+  } else if (finger && it.mode === "free") {
+    const d = Math.hypot(finger.x - it.x, finger.y - it.y) || 1;
+    [x, y] = [(finger.x - it.x) / d, (finger.y - it.y) / d];
+  } else if (it.mode === "free" && it.idle === 0) {
+    [x, y] = [clamp(it.vx / 400, -1, 1), clamp(it.vy / 600, -1, 1)];
+  } else if (it.mode === "free" && phase !== "back") {
+    x = Math.sin(it.idle * 2.2) * 0.8;
+  }
+  const k = 1 - Math.exp(-14 * dt);
+  it.lookX += (x - it.lookX) * k;
+  it.lookY += (y - it.lookY) * k;
 }
 
-// ---------- drawing ----------
-
-// 0 is the normal lit screen, 1 is the backlight gone.
-function setNight(target, dt) {
-  night += (target - night) * (1 - Math.exp(-1.5 * dt));
-  const mix = (a, b) => Math.round(a + (b - a) * night);
-  const color = `rgb(${mix(199, 27)}, ${mix(240, 37)}, ${mix(216, 31)})`;
-  lcd.style.setProperty("--sky", color);
-}
-
-function updateHud() {
-  const bars = Math.min(5, Math.ceil(heaviness / 1.2));
-  setText(fixedEl, `✓${fixed}`);
-  setText(mindEl, `MIND ${"▮".repeat(bars)}${"▯".repeat(5 - bars)}`);
-  if (night === 0) setNight(0, 0);
-}
-
-function setText(el, text) {
-  if (el.textContent !== text) el.textContent = text;
-}
-
-function whisper(text, seconds = 0) {
-  whisperLeft = seconds;
-  if (text) setText(whisperEl, text);
-  whisperEl.classList.toggle("quiet", !text);
-}
-
-// lines: [class, text] pairs.
-function showOverlay(lines) {
-  overlay.classList.toggle("hidden", !lines);
-  overlay.replaceChildren(
-    ...(lines || []).map(([cls, text]) => {
-      const div = document.createElement("div");
-      div.className = cls;
-      div.textContent = text;
-      return div;
-    })
-  );
+function thud(speed) {
+  if (speed < 160) return;
+  tone(150 + Math.min(300, speed * 0.18), 0.07, 0.09);
+  const n = Math.min(8, Math.floor(speed / 130));
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI;
+    dust.push({ x: it.x, y: Math.min(H - 3, it.y + R * 0.8), vx: Math.cos(a) * 130, vy: -Math.sin(a) * 90, life: 0.15 + Math.random() * 0.25 });
+  }
 }
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-function shuffle(list) {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+// ---------- drawing ----------
+
+function resize() {
+  const oldW = W;
+  const oldH = H;
+  W = board.clientWidth;
+  H = board.clientHeight;
+  R = Math.min(W * 0.15, H * 0.12);
+  canvas.width = Math.ceil(W / PIXEL_SIZE);
+  canvas.height = Math.ceil(H / PIXEL_SIZE);
+  if (it) {
+    it.x *= W / oldW;
+    it.y = Math.min(it.y * (H / oldH), H - R);
   }
-  return a;
+}
+
+function draw() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(1 / PIXEL_SIZE, 1 / PIXEL_SIZE);
+  ctx.fillStyle = ctx.strokeStyle = "#000";
+  dust.forEach((d) => ctx.fillRect(d.x, d.y, 4, 4));
+  if (it.mode !== "gone") {
+    drawShadow();
+    drawWorry();
+  }
+  twoColours();
+}
+
+function drawShadow() {
+  if (it.mode === "peek") return;
+  const height = clamp((H - R - it.y) / H, 0, 1);
+  const half = R * (0.95 - height * 0.7);
+  for (let x = -half; x < half; x += PIXEL_SIZE * 2) ctx.fillRect(it.x + x, H - PIXEL_SIZE, PIXEL_SIZE, PIXEL_SIZE);
+}
+
+function drawWorry() {
+  const sy = it.squash;
+  const sx = 1 / Math.sqrt(sy);
+  const grounded = it.mode === "free" && it.y >= H - R - 2;
+  ctx.save();
+  // Squash from the feet up when it's standing, from the middle otherwise.
+  ctx.translate(it.x, it.y + (grounded ? R * (1 - sy) : 0));
+  ctx.scale(sx, sy);
+  ctx.rotate(it.angle);
+
+  // A scribble of hair, two feet and a round body.
+  ctx.lineWidth = R * 0.09;
+  ctx.lineCap = "round";
+  [-0.5, -0.1, 0.3].forEach((a, i) => {
+    ctx.beginPath();
+    ctx.moveTo(Math.sin(a) * R * 0.8, -Math.cos(a) * R * 0.8);
+    ctx.quadraticCurveTo(Math.sin(a) * R * 1.2, -R * 1.25, Math.sin(a) * R * 1.1 + (i - 0.6) * R * 0.2, -R * (1.2 + (i % 2) * 0.12));
+    ctx.stroke();
+  });
+  const kick = it.mode === "held" ? Math.sin(it.timer * 18) * 0.12 : 0;
+  ellipse(-0.42, 0.88 + kick, 0.22, 0.13);
+  ellipse(0.42, 0.88 - kick, 0.22, 0.13);
+  ellipse(0, 0, 0.92, 0.92);
+
+  const content = phase === "back" && it.mode === "free" && it.idle > 0.6;
+  // Eyes follow the world, not its own spin, so turn the look back by its angle.
+  const c = Math.cos(-it.angle);
+  const s = Math.sin(-it.angle);
+  const px = (it.lookX * c - it.lookY * s) * 0.12;
+  const py = (it.lookX * s + it.lookY * c) * 0.12;
+  ctx.fillStyle = ctx.strokeStyle = "#fff";
+  ctx.lineWidth = R * 0.1;
+  [-0.34, 0.34].forEach((x) => {
+    if (it.ouch > 0) {
+      const d = x < 0 ? 1 : -1; // > <
+      path([x - d * 0.16, -0.32], [x + d * 0.14, -0.16], [x - d * 0.16, 0]);
+    } else if (content) {
+      path([x - 0.2, -0.06], [x, -0.26], [x + 0.2, -0.06]); // ^ ^
+    } else if (it.blinkIn < 0) {
+      path([x - 0.2, -0.14], [x + 0.2, -0.14]);
+    } else {
+      const wide = it.mode === "held" || it.mode === "peek" ? 0.33 : 0.29;
+      ellipse(x, -0.16, wide, wide);
+      ctx.fillStyle = "#000";
+      ellipse(x + px, -0.16 + py, 0.15, 0.15);
+      ctx.fillStyle = "#fff";
+    }
+  });
+  if (content) path([-0.2, 0.36], [0, 0.48], [0.2, 0.36]);
+  else if (it.mode === "held" || (it.mode === "free" && it.y < H - R * 2)) ellipse(0, 0.44, 0.12, 0.15);
+  else path([-0.13, 0.42], [0.13, 0.42]);
+  ctx.restore();
+}
+
+function ellipse(x, y, rx, ry) {
+  ctx.beginPath();
+  ctx.ellipse(x * R, y * R, rx * R, ry * R, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function path(...points) {
+  ctx.beginPath();
+  points.forEach(([x, y]) => ctx.lineTo(x * R, y * R));
+  ctx.stroke();
+}
+
+function twoColours() {
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const { data } = image;
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = data[i] > 127 ? LIGHT : DARK;
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+  }
+  ctx.putImageData(image, 0, 0);
 }
 
 let last = performance.now();
 function frame(now) {
-  const dt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  const dt = Math.min(0.033, Math.max(0, now - last) / 1000);
   last = now;
   update(dt);
+  draw();
   requestAnimationFrame(frame);
 }
 
@@ -467,26 +433,32 @@ function frame(now) {
 let audio = null;
 
 function unlockAudio() {
-  // Browsers only allow audio after a user gesture, so it's created on the first tap.
+  // Browsers only allow audio after a user gesture, so it's created on the first touch.
   if (!audio && window.AudioContext) audio = new AudioContext();
   if (audio && audio.state === "suspended") audio.resume();
 }
 
-// A soft note that swells and fades. Triangle waves keep low notes audible on phone speakers.
-function tone(freq, seconds, volume, slideTo) {
+function tone(from, seconds, volume, to = from) {
   if (!soundOn || !audio) return;
   const t = audio.currentTime;
   const osc = audio.createOscillator();
   const gain = audio.createGain();
   osc.type = "triangle";
-  osc.frequency.setValueAtTime(freq, t);
-  if (slideTo) osc.frequency.linearRampToValueAtTime(slideTo, t + seconds);
-  gain.gain.setValueAtTime(0, t);
-  gain.gain.linearRampToValueAtTime(volume, t + Math.min(0.08, seconds / 4));
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(to, t + seconds);
+  gain.gain.setValueAtTime(volume, t);
   gain.gain.linearRampToValueAtTime(0, t + seconds);
   osc.connect(gain).connect(audio.destination);
   osc.start();
   osc.stop(t + seconds);
+}
+
+const chirp = (freq, seconds) => tone(freq, seconds, 0.07, freq * 1.3);
+const slide = (from, to, seconds) => tone(from, seconds, 0.07, to);
+
+function squeak() {
+  tone(700, 0.08, 0.1, 1250);
+  setTimeout(() => tone(1250, 0.1, 0.1, 650), 80);
 }
 
 // Storage throws in some previews and private modes; the game works without it.
@@ -512,82 +484,87 @@ function updateSoundButton() {
 
 // ---------- input ----------
 
-function listen(w) {
-  const { el } = w;
-  let trail = []; // recent finger positions, to tell a flick from letting go
-  let offset = null;
-  let began = null;
-  const active = () => state === "playing" || state === "ending" || state === "over";
+let trail = []; // recent finger positions, for the throw
+let touchStart = null;
 
-  el.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    unlockAudio();
-    if (!active() || w.mode === "fixed" || w.mode === "held") return;
-    if (w.item.fixable) {
-      fix(w);
-      return;
-    }
-    el.setPointerCapture(e.pointerId); // keep following if the finger outruns it
-    offset = { x: w.x - e.clientX, y: w.y - e.clientY };
-    began = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-    trail = [began];
-    grab(w);
-  });
-  el.addEventListener("pointermove", (e) => {
-    if (w.mode !== "held" || !offset) return;
-    w.x = e.clientX + offset.x;
-    w.y = e.clientY + offset.y;
-    trail.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
-    trail = trail.filter((p) => e.timeStamp - p.t < 100);
-  });
-  el.addEventListener("pointerup", (e) => {
-    if (w.mode !== "held" || !offset) return;
-    const speedFrom = (p) => {
-      const ms = Math.max(8, e.timeStamp - p.t);
-      return [(e.clientX - p.x) / ms, (e.clientY - p.y) / ms];
-    };
-    const length = Math.hypot(e.clientX - began.x, e.clientY - began.y);
-    const swiped = e.timeStamp - began.t < SWIPE_TIME && length > SWIPE_LENGTH;
-    const recent = trail.find((p) => e.timeStamp - p.t < 100);
-    const [vx, vy] = swiped ? speedFrom(began) : recent ? speedFrom(recent) : [0, 0];
-    offset = null;
-    // A flick, or carrying it to the edge and leaving it there.
-    const dx = w.x < 20 ? -1 : w.x > board.clientWidth - 20 ? 1 : 0;
-    const dy = w.y < 10 ? -1 : w.y > board.clientHeight - 10 ? 1 : 0;
-    if (swiped || Math.hypot(vx, vy) > FLICK_SPEED) flick(w, vx, vy);
-    else if (dx || dy) flick(w, dx * 0.1, dy * 0.1);
-    else drop(w);
-  });
-  el.addEventListener("pointercancel", () => {
-    offset = null;
-    drop(w);
-  });
-
-  // Keyboard: Enter or Space fixes or holds, left and right arrows flick.
-  el.addEventListener("keydown", (e) => {
-    if (!active() || w.mode === "fixed") return;
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      if (e.repeat) return;
-      if (w.item.fixable) fix(w);
-      else grab(w);
-    } else if (!w.item.fixable && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      e.preventDefault();
-      flick(w, e.key === "ArrowLeft" ? -0.5 : 0.5, 0);
-    }
-  });
-  ["keyup", "blur"].forEach((type) => el.addEventListener(type, () => offset || drop(w)));
+function where(e) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top, t: e.timeStamp };
 }
 
-overlay.addEventListener("click", () => {
-  if (state === "title") choose();
-  else if (state === "paused") play();
+board.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary) return;
+  e.preventDefault();
+  unlockAudio();
+  board.setPointerCapture(e.pointerId);
+  const p = where(e);
+  finger = p;
+  trail = [p];
+  touchStart = null;
+  if (phase === "intro") phase = "play";
+  const near = Math.hypot(p.x - it.x, p.y - it.y) < R * 1.5;
+  if (it.mode === "peek" && near && phase !== "empty") {
+    duck();
+  } else if (it.mode === "free" && near) {
+    touchStart = p;
+    it.mode = "held";
+    it.timer = 0;
+    it.squash = 0.85;
+    chirp(600, 0.05);
+  } else if (it.mode === "free" && it.y > H - R * 2) {
+    // Touched somewhere else: it comes to see.
+    hop(clamp((p.x - it.x) * 1.5, -330, 330), -600);
+  }
 });
-board.addEventListener("contextmenu", (e) => e.preventDefault()); // long presses are part of the game
-pauseBtn.addEventListener("click", () => {
-  if (state === "playing") pause();
-  else if (state === "title") choose();
-  else if (state === "paused") play();
+
+board.addEventListener("pointermove", (e) => {
+  if (!finger || !e.isPrimary) return;
+  finger = where(e);
+  trail.push(finger);
+  trail = trail.filter((p) => finger.t - p.t < 100);
+});
+
+board.addEventListener("pointerup", (e) => {
+  if (!finger || !e.isPrimary) return;
+  const p = where(e);
+  const held = it.mode === "held" && touchStart;
+  finger = null;
+  if (!held) return;
+  const moved = Math.hypot(p.x - touchStart.x, p.y - touchStart.y);
+  const total = p.t - touchStart.t;
+  if (moved < 12 && total < 250) {
+    it.mode = "free";
+    poke(p.x);
+    return;
+  }
+  // Speed over the last moments; over the whole touch if it was one quick swipe.
+  const from = total < 300 ? touchStart : trail.find((q) => p.t - q.t < 100) || p;
+  const seconds = Math.max(8, p.t - from.t) / 1000;
+  letGo((p.x - from.x) / seconds, (p.y - from.y) / seconds);
+  // Carried past the edge and left there.
+  if (p.x < 0 || p.x > W) it.vx = (p.x < 0 ? -1 : 1) * Math.max(THROUGH_WALL + 40, Math.abs(it.vx));
+});
+
+board.addEventListener("pointercancel", () => {
+  finger = null;
+  if (it.mode === "held") letGo(0, 0);
+});
+board.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Keyboard: arrows throw, Space pokes.
+document.addEventListener("keydown", (e) => {
+  const throwBy = { ArrowLeft: [-900, -500], ArrowRight: [900, -500], ArrowUp: [0, -1300] }[e.key];
+  if (e.repeat || e.target.closest?.("button") || (!throwBy && e.key !== " ")) return;
+  e.preventDefault();
+  unlockAudio();
+  if (phase === "intro") phase = "play";
+  if (it.mode !== "free") return;
+  if (throwBy) letGo(...throwBy);
+  else poke(it.x + (Math.random() - 0.5));
+});
+
+againBtn.addEventListener("click", () => {
+  if (phase === "back") reset();
 });
 soundBtn.addEventListener("click", () => {
   soundOn = !soundOn;
@@ -595,15 +572,12 @@ soundBtn.addEventListener("click", () => {
   updateSoundButton();
   unlockAudio();
 });
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) pause();
-});
+window.addEventListener("resize", resize);
 
 // ---------- boot ----------
 
 document.title = LEVEL.title;
 updateSoundButton();
-clearBoard();
-pauseBtn.textContent = "Play";
-showOverlay([["big", LEVEL.title], ["line", LEVEL.opening], ["small", LEVEL.howTo], ["small", "Tap to start"]]);
+resize();
+reset();
 requestAnimationFrame(frame);
