@@ -2,7 +2,7 @@
 // in the background, so a new version shows up on the next launch.
 // Add each new game's files to FILES.
 
-const CACHE = "nost-games-v5";
+const CACHE = "nost-games-v6";
 const FILES = [
   "./",
   "index.html",
@@ -14,6 +14,7 @@ const FILES = [
   "icons/apple-touch-icon.png",
   "games/shared/phone.css",
   "games/shared/install.js",
+  "games/shared/lcd.js",
   "games/snake/",
   "games/snake/index.html",
   "games/snake/snake.js",
@@ -29,6 +30,12 @@ const FILES = [
   "games/worries/cover.png",
   "games/worries/worries.js",
   "games/worries/levels/cant-fix-it.js",
+  "games/still-right/",
+  "games/still-right/index.html",
+  "games/still-right/still-right.css",
+  "games/still-right/level.js",
+  "games/still-right/still-right.js",
+  "games/still-right/cover.png",
 ];
 
 self.addEventListener("install", (event) => {

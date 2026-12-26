@@ -5,6 +5,12 @@
 // cover is optional: a small two-colour picture, shown enlarged.
 const POST_GAMES = [
   {
+    title: "Still Right",
+    lines: ["Being judged wrong doesn't make you wrong."],
+    path: "games/still-right/",
+    cover: "games/still-right/cover.png",
+  },
+  {
     title: "Can't Fix It",
     lines: ["It was out of your hands.", "It never left your mind."],
     path: "games/worries/",
