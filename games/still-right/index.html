@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#1d2327">
+  <link rel="manifest" href="../../manifest.webmanifest">
+  <link rel="icon" href="../../icons/icon-192.png">
+  <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Nost Games">
+  <title>Still Right</title>
+  <link rel="stylesheet" href="../shared/phone.css">
+  <link rel="stylesheet" href="still-right.css">
+</head>
+<body>
+  <main class="phone">
+    <div class="brand"><a class="back" href="../../">◀ Menu</a>NOST GAMES</div>
+
+    <div class="screen">
+      <div id="board" class="board">
+        <canvas id="game"></canvas>
+        <div class="words"><p id="opening"></p></div>
+        <div class="words">
+          <p class="closing quiet"></p>
+          <p class="closing quiet"></p>
+          <div id="links" class="links quiet">
+            <a id="link" target="_blank" rel="noopener"></a>
+            <a href="../../">More games</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="softkeys">
+      <button id="sound" class="softkey" type="button">Sound: on</button>
+      <button id="again" class="softkey" type="button"></button>
+    </div>
+  </main>
+
+  <script src="../shared/lcd.js"></script>
+  <script src="level.js"></script>
+  <script src="still-right.js"></script>
+  <script src="../shared/install.js" data-root="../../"></script>
+</body>
+</html>
