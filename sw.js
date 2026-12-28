@@ -2,7 +2,7 @@
 // in the background, so a new version shows up on the next launch.
 // Add each new game's files to FILES.
 
-const CACHE = "nost-games-v6";
+const CACHE = "nost-games-v7";
 const FILES = [
   "./",
   "index.html",

@@ -5,8 +5,8 @@ const LEVEL = {
   title: "Still Right",
   opening: "Being judged wrong doesn't make you wrong.",
   closing: ["You knew you were right.", "You still needed them to see it."],
-  // Shown quietly after the last line. Set url to the Short once it's posted.
-  link: { text: "Watch the Short", url: "" },
+  // Shown quietly after the last line.
+  link: { text: "Watch the Short", url: "https://www.youtube.com/shorts/4SiIpx-jKsA" },
 
   // hole: the shape that fits. tray: what there is to pick from. eyes: pairs watching.
   // The last round's hole is the creature's own outline.
