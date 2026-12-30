@@ -2,7 +2,8 @@
 
 // Above the wall, a perfectly calm face. Below it, legs on a treadmill that keeps getting
 // faster. The player's thumb does the running: rub or tap anywhere, harder and harder, and the
-// face stays still. The eyes only see the top, and they approve. At the end nobody is watching,
+// face stays still. Ease off and it trembles, still calm, while the eyes lean closer; the story
+// waits there until the thumb picks up again. The eyes only see the top, and they approve. At the end nobody is watching,
 // and it can stop. Then the same rubbing that was the work becomes comfort.
 // Words and rules come from LEVEL (level.js); screen, sounds and creature from ../shared/lcd.js.
 
@@ -26,6 +27,8 @@ let delta = 0; // seconds since the last frame
 let clock, playTime, script, started, ended;
 let effort; // how hard the thumb is working right now, smoothed
 let rubbed; // rubbing since the last frame
+let idleFor; // seconds since the last rub
+let strain; // 0 is keeping up, 1 is not keeping up at all: the tremble, and how close the eyes lean
 const fingers = new Map(); // pointer id -> last position, so two thumbs work too
 
 // ---------- the story, step by step ----------
@@ -43,7 +46,7 @@ function reset() {
   watchers = [];
   weights = [];
   drops = [];
-  clock = playTime = effort = rubbed = 0;
+  clock = playTime = effort = rubbed = idleFor = strain = 0;
   started = ended = false;
   fingers.clear();
   show(openingEl, true);
@@ -59,7 +62,9 @@ function* story() {
     yield;
   }
   while (playTime < LEVEL.seconds) {
-    playTime += delta;
+    // Only effort moves the story on. A tired thumb still gets there, a resting one doesn't.
+    const trying = clamp(effort / Math.max(0.2, belt.speed * 0.35), 0, 1);
+    if (trying > 0.25) playTime += delta * trying;
     if (playTime > 2.4) show(openingEl, false);
     if (playTime > (LEVEL.eyesAt[watchers.length] ?? Infinity)) addWatcher();
     if (playTime > (LEVEL.weightsAt[weights.length] ?? Infinity)) addWeight();
@@ -155,6 +160,7 @@ function update(dt) {
   script.next();
 
   if (started) effort = mix(effort, rubbed / dt, 1 - Math.exp(-4 * dt));
+  idleFor = rubbed ? 0 : idleFor + dt;
   rubbed = 0;
   belt.speed = mix(belt.speed, belt.wanted, 1 - Math.exp(-(belt.wanted ? 3 : 5) * dt));
 
@@ -162,6 +168,7 @@ function update(dt) {
   // changes nothing: the face just stays still.
   const need = belt.speed * (1 - me.lag * 0.4);
   if (!me.letGo) me.lag = clamp(me.lag + clamp((need - effort) / Math.max(0.5, belt.speed), -1.4, 1) * 0.6 * dt, 0, 1);
+  updateStrain(dt, need);
   const slip = Math.min(1, effort / Math.max(0.01, belt.speed));
   belt.offset += belt.speed * W * 0.5 * dt;
   me.x = mix(me.x, me.letGo ? W / 2 : W / 2 - me.lag * W * 0.27, 1 - Math.exp(-10 * dt));
@@ -181,6 +188,18 @@ function update(dt) {
     d.life -= dt;
   });
   drops = drops.filter((d) => d.life > 0 && d.y < beltY);
+}
+
+// Builds over a second or so of easing off, and settles quickly once the thumb picks up.
+function updateStrain(dt, need) {
+  const working = started && playTime < LEVEL.seconds;
+  const shortfall = working ? clamp(1 - effort / need / 0.75, 0, 1) : 0;
+  const before = strain;
+  strain = clamp(strain + clamp(shortfall - strain, -3 * dt, 0.9 * dt), 0, 1);
+  if (strain > 0.35 && Math.floor(clock * 5) !== Math.floor((clock - dt) * 5)) {
+    sound.tone(150 + strain * 30, 0.09, 0.05 * strain, 140);
+  }
+  if (before > 0.5 && strain <= 0.5) sound.tone(294, 0.2, 0.05, 392); // steady again
 }
 
 function updateLegs(dt, slip) {
@@ -229,14 +248,15 @@ function updateCreature(dt) {
 
 function updateWatcher(w, dt) {
   const k = 1 - Math.exp(-6 * dt);
-  w.x = mix(w.x, w.toX, k);
-  w.y = mix(w.y, w.toY, k);
-  w.r = mix(w.r, w.toR, k);
+  // They lean in when it trembles.
+  w.x = mix(w.x, mix(w.toX, me.x, strain * 0.04), k);
+  w.y = mix(w.y, w.toY + strain * H * 0.12, k);
+  w.r = mix(w.r, w.toR * (1 + strain * 0.05), k);
   w.shown = mix(w.shown, w.mark, 1 - Math.exp(-16 * dt));
   w.blinkIn -= dt;
   if (w.blinkIn < -0.12) w.blinkIn = 1.5 + Math.random() * 3;
   w.lid = mix(w.lid, w.blinkIn < 0 ? 1 : 0.12, 1 - Math.exp(-(w.blinkIn < 0 ? 30 : 9) * dt));
-  w.brow = mix(w.brow, me.lag > 0.45 ? 1 : 0, k); // puzzled when it slips
+  w.brow = mix(w.brow, strain > 0.3 || me.lag > 0.45 ? 1 : 0, k); // puzzled when it slips
   const dx = me.x - w.x;
   const dy = wallY - R - w.y;
   const d = Math.hypot(dx, dy) || 1;
@@ -270,7 +290,7 @@ function draw() {
   for (let x = PIXEL_SIZE * 2; x < W; x += PIXEL_SIZE * 8) ctx.fillRect(x, wallY + PIXEL_SIZE * 3, PIXEL_SIZE * 4, PIXEL_SIZE);
   drops.forEach((d) => ctx.fillRect(d.x, d.y, 3, 5));
   watchers.forEach(drawWatcher);
-  if (!started) drawHint();
+  if (!started || (idleFor > 3 && playTime < LEVEL.seconds)) drawHint();
   screenView.end();
 }
 
@@ -282,7 +302,9 @@ function drawBody() {
   drawCreature(ctx, {
     ...me,
     r: R,
-    // Above the wall it doesn't move at all, whatever the legs are doing.
+    // Above the wall it doesn't move at all, whatever the legs are doing, unless they ease off.
+    x: me.x + Math.sin(clock * 47) * strain * R * 0.11,
+    angle: Math.sin(clock * 39) * strain * 0.05,
     y: mix(upY, downY, me.drop * me.drop) + (me.drop === 1 ? R * (1 - squash) : 0),
     squash,
     face: me.face === "calm" || me.faceFor > 0 || me.blinkIn >= 0 ? me.face : "blink",
