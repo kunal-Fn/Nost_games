@@ -42,7 +42,7 @@ function createScreen(canvas) {
 }
 
 // c: x, y (its middle), r, angle, squash (height, 1 is round), lookX/lookY (-1 to 1), kick,
-// face: "open", "wide", "blink", "happy", "ouch", "sad", "calm" or "none" (outline only, in c.color).
+// face: "open", "wide", "blink", "happy", "ouch", "sad", "calm", "rest" or "none" (outline only, in c.color).
 function drawCreature(ctx, c) {
   const { r } = c;
   const ellipse = (x, y, rx, ry) => {
@@ -93,6 +93,7 @@ function drawCreature(ctx, c) {
         const d = x < 0 ? 1 : -1;
         path([x - d * 0.16, -0.32], [x + d * 0.14, -0.16], [x - d * 0.16, 0]); // > <
       } else if (c.face === "happy") path([x - 0.2, -0.06], [x, -0.26], [x + 0.2, -0.06]); // ^ ^
+      else if (c.face === "rest") path([x - 0.2, -0.16], [x - 0.08, -0.08], [x + 0.08, -0.08], [x + 0.2, -0.16]); // closed, soft
       else if (c.face === "blink") path([x - 0.2, -0.14], [x + 0.2, -0.14]);
       else if (c.face === "calm") {
         // Lids half down, looking straight ahead.
@@ -114,6 +115,7 @@ function drawCreature(ctx, c) {
     });
     if (c.face === "happy") path([-0.2, 0.36], [0, 0.48], [0.2, 0.36]);
     else if (c.face === "sad") path([-0.16, 0.48], [0, 0.4], [0.16, 0.48]);
+    else if (c.face === "rest") ellipse(0, 0.38, 0.08, 0.06);
     else if (c.face === "calm") path([-0.16, 0.3], [0, 0.35], [0.16, 0.3]);
     else if (c.face === "wide") ellipse(0, 0.44, 0.1, 0.12);
     else path([-0.13, 0.42], [0.13, 0.42]);
