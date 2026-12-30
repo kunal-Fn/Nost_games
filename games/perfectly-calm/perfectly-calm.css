@@ -1,0 +1,71 @@
+/* Tall screen and no keypad: this one is played by touching the creature. */
+
+.board {
+  height: clamp(300px, calc(100vh - 180px), 540px);
+  height: clamp(300px, calc(100dvh - 180px), 540px);
+  overflow: hidden;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.words {
+  position: absolute;
+  inset: 6% 12px auto;
+  text-align: center;
+  color: var(--pixel);
+  font-weight: bold;
+  font-size: 20px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.words p {
+  margin: 0 0 12px;
+}
+
+.words p,
+.links {
+  transition: opacity 0.9s;
+}
+
+.links a {
+  display: inline-block;
+  padding: 10px 7px;
+  color: var(--pixel);
+  font-size: 14px;
+  font-weight: normal;
+  text-underline-offset: 3px;
+  pointer-events: auto;
+}
+
+.links a[hidden] {
+  display: none;
+}
+
+/* Not tappable or focusable until shown. */
+.quiet {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.softkeys {
+  margin-bottom: 0;
+}
+
+@media (max-width: 350px) {
+  .words {
+    font-size: 18px;
+  }
+
+  .links a {
+    font-size: 13px;
+  }
+}
